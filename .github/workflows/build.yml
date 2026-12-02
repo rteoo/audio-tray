@@ -69,6 +69,8 @@ jobs:
         with:
           name: AudioTray
           path: release/*.exe
+          # Keep tagged artifacts available for the release job's re-run window.
+          retention-days: ${{ github.ref_type == 'tag' && 30 || 7 }}
           if-no-files-found: error
 
       # Unsigned by design: upload to Partner Center, which signs Store packages.
@@ -76,6 +78,8 @@ jobs:
         with:
           name: AudioTray-Store-msix
           path: artifacts/msix/*.msix
+          # Allow time for Store submission from a tag or a manual build.
+          retention-days: ${{ (github.ref_type == 'tag' || github.event_name == 'workflow_dispatch') && 30 || 7 }}
           if-no-files-found: ignore
 
   release:
