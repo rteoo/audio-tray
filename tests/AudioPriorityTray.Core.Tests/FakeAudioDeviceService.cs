@@ -16,6 +16,8 @@ internal sealed class FakeAudioDeviceService : IAudioDeviceService
 
     public static AudioDevice Output(string id, string? name = null) => new(id, name ?? id, DeviceFlow.Output);
 
+    public static AudioDevice Headphone(string id) => new(id, id, DeviceFlow.Output, IsHeadphoneFormFactor: true);
+
     public static AudioDevice Input(string id, string? name = null) => new(id, name ?? id, DeviceFlow.Input);
 
     /// <summary>Adds devices without raising events (initial state before the manager starts).</summary>
@@ -47,10 +49,11 @@ internal sealed class FakeAudioDeviceService : IAudioDeviceService
         DevicesChanged?.Invoke(this, EventArgs.Empty);
     }
 
-    public void SetMuted(string id, bool muted)
+    /// <summary>Simulates a volume or mute change made outside the app.</summary>
+    public void ChangeLevelExternally(string id, float? volume = null, bool? muted = null)
     {
-        if (muted) _muted.Add(id);
-        else _muted.Remove(id);
+        if (volume is { } v) _volumes[id] = v;
+        if (muted is { } m) SetMutedState(id, m);
         MuteOrVolumeChanged?.Invoke(this, EventArgs.Empty);
     }
 
@@ -66,17 +69,15 @@ internal sealed class FakeAudioDeviceService : IAudioDeviceService
         return true;
     }
 
-    public float GetOutputVolume() => DefaultOutput is { } id ? _volumes.GetValueOrDefault(id, 0.5f) : 0f;
+    public EndpointLevel? GetLevel(string deviceId) =>
+        _devices.Any(d => d.Id == deviceId)
+            ? new EndpointLevel(_volumes.GetValueOrDefault(deviceId, 0.5f), _muted.Contains(deviceId))
+            : null;
 
-    public void SetOutputVolume(float volume)
-    {
-        if (DefaultOutput is { } id) _volumes[id] = volume;
-    }
+    // Windows notifies every client of a change, the one that made it included.
+    public void SetVolume(string deviceId, float volume) => ChangeLevelExternally(deviceId, volume: volume);
 
-    public bool IsDeviceMuted(string deviceId, DeviceFlow flow) =>
-        _muted.Contains(deviceId) || (flow == DeviceFlow.Output && _volumes.GetValueOrDefault(deviceId, 0.5f) < 0.01f);
-
-    public void SetDeviceMuted(string deviceId, bool muted) => SetMuted(deviceId, muted);
+    public void SetMuted(string deviceId, bool muted) => ChangeLevelExternally(deviceId, muted: muted);
 
     public void StartListening()
     {
@@ -84,6 +85,12 @@ internal sealed class FakeAudioDeviceService : IAudioDeviceService
 
     public void Dispose()
     {
+    }
+
+    private void SetMutedState(string id, bool muted)
+    {
+        if (muted) _muted.Add(id);
+        else _muted.Remove(id);
     }
 
     private void Add(AudioDevice device)

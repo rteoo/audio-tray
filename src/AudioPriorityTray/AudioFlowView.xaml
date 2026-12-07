@@ -1,0 +1,63 @@
+<UserControl x:Class="AudioPriorityTray.AudioFlowView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+             xmlns:vm="clr-namespace:AudioPriorityTray.ViewModels"
+             mc:Ignorable="d"
+             d:DataContext="{d:DesignInstance Type=vm:FlowViewModel}">
+  <StackPanel>
+    <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,0,0,8" />
+
+    <ComboBox ItemsSource="{Binding Devices}" SelectedValuePath="Id"
+              SelectedValue="{Binding SelectedId, Mode=TwoWay}"
+              IsEnabled="{Binding HasDevices}" HorizontalContentAlignment="Stretch"
+              TextSearch.TextPath="Name"
+              AutomationProperties.Name="{Binding Title, StringFormat='{}{0} device'}">
+      <ComboBox.ItemTemplate>
+        <DataTemplate DataType="{x:Type vm:DeviceOption}">
+          <Grid ToolTip="{Binding Name}">
+            <Grid.ColumnDefinitions>
+              <ColumnDefinition Width="28" />
+              <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+            <TextBlock Text="{Binding Glyph}" FontFamily="{StaticResource IconFont}" FontSize="16" VerticalAlignment="Center" />
+            <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+          </Grid>
+        </DataTemplate>
+      </ComboBox.ItemTemplate>
+    </ComboBox>
+
+    <TextBlock Text="{Binding Note}" FontSize="12" Margin="0,4,0,0" TextWrapping="Wrap"
+               Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+               Visibility="{Binding HasNote, Converter={StaticResource BoolToVisibility}}" />
+
+    <!-- Like the Windows volume flyout: the glyph left of the slider is the mute switch. -->
+    <Grid Margin="0,4,0,0" Background="Transparent" PreviewMouseWheel="OnVolumeWheel"
+          IsEnabled="{Binding HasLevel}">
+      <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="40" />
+        <ColumnDefinition Width="*" />
+        <ColumnDefinition Width="40" />
+      </Grid.ColumnDefinitions>
+      <Button Content="{Binding MuteGlyph}" Click="OnMuteClick" Margin="-8,0,0,0"
+              ToolTip="{Binding MuteLabel}" AutomationProperties.Name="{Binding MuteLabel}">
+        <Button.Style>
+          <Style TargetType="Button" BasedOn="{StaticResource IconButton}">
+            <Style.Triggers>
+              <DataTrigger Binding="{Binding IsMuted}" Value="True">
+                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+              </DataTrigger>
+            </Style.Triggers>
+          </Style>
+        </Button.Style>
+      </Button>
+      <Slider Grid.Column="1" Minimum="0" Maximum="100" SmallChange="1" LargeChange="10"
+              IsMoveToPointEnabled="True" VerticalAlignment="Center"
+              AutomationProperties.Name="{Binding Title, StringFormat='{}{0} volume'}"
+              Value="{Binding Volume, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+      <TextBlock Grid.Column="2" Text="{Binding VolumeText}" FontSize="12" VerticalAlignment="Center"
+                 HorizontalAlignment="Right" Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
+    </Grid>
+  </StackPanel>
+</UserControl>

@@ -10,25 +10,11 @@ public sealed class StoredDevice
     public bool IsInput { get; set; }
     public bool IsHeadphoneFormFactor { get; set; }
     public DateTimeOffset LastSeen { get; set; }
-
-    public string LastSeenRelative(DateTimeOffset now)
-    {
-        var seconds = (now - LastSeen).TotalSeconds;
-        return seconds switch
-        {
-            < 60 => "now",
-            < 3600 => $"{(int)(seconds / 60)}m ago",
-            < 86400 => $"{(int)(seconds / 3600)}h ago",
-            < 604800 => $"{(int)(seconds / 86400)}d ago",
-            < 2592000 => $"{(int)(seconds / 604800)}w ago",
-            _ => $"{(int)(seconds / 2592000)}mo ago",
-        };
-    }
 }
 
 /// <summary>
-/// Persists priorities, categories, ignore lists and the memory of every device ever seen.
-/// Every mutation is written through to disk immediately.
+/// Persists the active profile, each profile's device picks and the memory of every device ever
+/// seen. Every mutation is written through to disk immediately.
 /// </summary>
 public sealed class SettingsStore
 {
@@ -36,6 +22,7 @@ public sealed class SettingsStore
     {
         PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
         WriteIndented = true,
+        DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
 
@@ -84,156 +71,102 @@ public sealed class SettingsStore
         Save();
     }
 
-    public void ForgetDevice(string id)
+    // MARK: Profiles
+
+    public Profile ActiveProfile
     {
-        _data.KnownDevices.RemoveAll(d => d.Id == id);
-        Save();
-    }
-
-    // MARK: Mode
-
-    public OutputCategory CurrentMode
-    {
-        get => _data.CurrentMode;
-        set { _data.CurrentMode = value; Save(); }
-    }
-
-    public bool IsCustomMode
-    {
-        get => _data.CustomMode;
-        set { _data.CustomMode = value; Save(); }
-    }
-
-    /// <summary>Automatic modes leave a default picked outside the app until a device comes or goes.</summary>
-    public bool KeepExternalPicks
-    {
-        get => _data.KeepExternalPicks;
-        set { _data.KeepExternalPicks = value; Save(); }
-    }
-
-    // MARK: Categories
-
-    public OutputCategory GetCategory(AudioDevice device)
-    {
-        if (_data.DeviceCategories.TryGetValue(device.Id, out var category)) return category;
-        return device.IsHeadphoneFormFactor || HeadphoneDetection.IsHeadphone(device.Name)
-            ? OutputCategory.Headphone
-            : OutputCategory.Speaker;
-    }
-
-    public void SetCategory(OutputCategory category, AudioDevice device)
-    {
-        _data.DeviceCategories[device.Id] = category;
-        Save();
-    }
-
-    /// <summary>The list a device belongs to: inputs by flow, outputs by category.</summary>
-    public PriorityList ListFor(AudioDevice device) =>
-        device.Flow == DeviceFlow.Input ? PriorityList.Input : GetCategory(device).ToPriorityList();
-
-    // MARK: Never use (never auto-selected)
-
-    public bool IsNeverUse(AudioDevice device) => _data.NeverUse.Contains(device.Id);
-
-    public void SetNeverUse(AudioDevice device, bool neverUse)
-    {
-        _data.NeverUse.Remove(device.Id);
-        if (neverUse) _data.NeverUse.Add(device.Id);
-        Save();
-    }
-
-    // MARK: Hidden devices (per list)
-
-    public bool IsHidden(AudioDevice device) => IsHidden(device, ListFor(device));
-
-    public bool IsHidden(AudioDevice device, PriorityList list) => HiddenIds(list).Contains(device.Id);
-
-    public void HideDevice(AudioDevice device) => HideDevice(device, ListFor(device));
-
-    public void HideDevice(AudioDevice device, PriorityList list)
-    {
-        var hidden = HiddenIds(list);
-        if (hidden.Contains(device.Id)) return;
-        hidden.Add(device.Id);
-        Save();
-    }
-
-    public void UnhideDevice(AudioDevice device) => UnhideDevice(device, ListFor(device));
-
-    public void UnhideDevice(AudioDevice device, PriorityList list)
-    {
-        if (HiddenIds(list).Remove(device.Id)) Save();
-    }
-
-    // MARK: Priorities
-
-    /// <summary>Stable sort by saved rank; devices never ranked keep their order after ranked ones.</summary>
-    public IReadOnlyList<AudioDevice> SortByPriority(IEnumerable<AudioDevice> devices, PriorityList list)
-    {
-        var ranks = Priorities(list);
-        return devices.OrderBy(d => ranks.IndexOf(d.Id) is var i and >= 0 ? i : int.MaxValue).ToList();
+        get => _data.ActiveProfile;
+        set { _data.ActiveProfile = value; Save(); }
     }
 
     /// <summary>
-    /// Saves a reordering of <paramref name="devices"/>. Devices absent from the list (disconnected
-    /// or ignored while not in edit mode) keep their saved slots, so reordering the visible devices
-    /// never discards the rank of one that is currently unplugged.
+    /// The devices picked in <paramref name="profile"/>, newest first: the first is the preset and
+    /// the rest are the fallbacks used, in order, while it is disconnected.
     /// </summary>
-    public void SavePriorities(IEnumerable<AudioDevice> devices, PriorityList list)
+    public IReadOnlyList<string> History(Profile profile, DeviceFlow flow) => HistoryList(profile, flow);
+
+    /// <summary>Makes <paramref name="deviceId"/> the profile's preset, keeping earlier picks as fallbacks.</summary>
+    public void RecordPick(Profile profile, DeviceFlow flow, string deviceId)
     {
-        var ranks = Priorities(list);
-        var merged = MergeOrder(ranks, devices.Select(d => d.Id).ToList());
-        ranks.Clear();
-        ranks.AddRange(merged);
+        var history = HistoryList(profile, flow);
+        if (history.Count > 0 && history[0] == deviceId) return;
+        history.Remove(deviceId);
+        history.Insert(0, deviceId);
         Save();
     }
 
-    internal static List<string> MergeOrder(IReadOnlyList<string> saved, IReadOnlyList<string> reordered)
+    private List<string> HistoryList(Profile profile, DeviceFlow flow)
     {
-        var moving = reordered.ToHashSet();
-        var result = new List<string>(saved.Count + reordered.Count);
-        var next = 0;
-        foreach (var id in saved.Distinct())
-            result.Add(moving.Contains(id) ? reordered[next++] : id);
-        result.AddRange(reordered.Skip(next));
-        return result;
+        var devices = profile switch
+        {
+            Profile.Speakers => _data.Profiles!.Speakers,
+            Profile.Headphones => _data.Profiles!.Headphones,
+            _ => _data.Profiles!.Manual,
+        };
+        return flow == DeviceFlow.Output ? devices.Outputs : devices.Inputs;
     }
 
     // MARK: Persistence
 
-    // Each mode keeps its own microphone profile (order and ignored mics), so the speaker setup's
-    // mic and the headset's mic are ranked independently; PriorityList.Input means the current mode's.
-    private bool IsHeadphoneMode => _data.CurrentMode == OutputCategory.Headphone;
-
-    private List<string> Priorities(PriorityList list) => list switch
-    {
-        PriorityList.Input => IsHeadphoneMode ? _data.HeadphoneInputPriorities! : _data.InputPriorities,
-        PriorityList.Speaker => _data.SpeakerPriorities,
-        _ => _data.HeadphonePriorities,
-    };
-
-    private List<string> HiddenIds(PriorityList list) => list switch
-    {
-        PriorityList.Input => IsHeadphoneMode ? _data.HiddenHeadphoneMics! : _data.HiddenMics,
-        PriorityList.Speaker => _data.HiddenSpeakers,
-        _ => _data.HiddenHeadphones,
-    };
-
     private static SettingsData Load(string path)
     {
         var data = Read(path);
-        // Settings from before per-mode microphones had one shared profile; both modes start from it.
-        data.HeadphoneInputPriorities ??= [.. data.InputPriorities];
-        data.HiddenHeadphoneMics ??= [.. data.HiddenMics];
+        if (data.Profiles is null) MigrateRankedLists(data);
         return data;
+    }
+
+    /// <summary>
+    /// Settings written before profiles ranked devices per mode. Each ranking (ranked devices first,
+    /// then the rest of that category in the order they were first seen, minus ignored and never-use
+    /// devices) becomes the mode's pick history, so fallbacks follow the old order.
+    /// </summary>
+    private static void MigrateRankedLists(SettingsData data)
+    {
+        var excluded = data.NeverUse?.ToHashSet() ?? [];
+        var categories = data.DeviceCategories ?? [];
+        bool IsHeadphone(StoredDevice device) => categories.TryGetValue(device.Id, out var category)
+            ? category == LegacyCategory.Headphone
+            : new AudioDevice(device.Id, device.Name, DeviceFlow.Output, device.IsHeadphoneFormFactor).LooksLikeHeadphone;
+
+        List<string> Ranking(List<string>? ranks, List<string>? hidden, Func<StoredDevice, bool> belongs)
+        {
+            var members = data.KnownDevices.Where(belongs).Select(d => d.Id).ToList();
+            var skip = excluded.Union(hidden ?? []).ToHashSet();
+            return (ranks ?? []).Where(members.Contains).Concat(members).Distinct().Where(id => !skip.Contains(id)).ToList();
+        }
+
+        data.Profiles = new ProfileSet
+        {
+            Speakers = new ProfileDevices
+            {
+                Outputs = Ranking(data.SpeakerPriorities, data.HiddenSpeakers, d => !d.IsInput && !IsHeadphone(d)),
+                Inputs = Ranking(data.InputPriorities, data.HiddenMics, d => d.IsInput),
+            },
+            Headphones = new ProfileDevices
+            {
+                Outputs = Ranking(data.HeadphonePriorities, data.HiddenHeadphones, d => !d.IsInput && IsHeadphone(d)),
+                Inputs = Ranking(data.HeadphoneInputPriorities ?? data.InputPriorities,
+                    data.HiddenHeadphoneMics ?? data.HiddenMics, d => d.IsInput),
+            },
+        };
+        data.ActiveProfile = data.CustomMode == true ? Profile.Manual
+            : data.CurrentMode == LegacyCategory.Headphone ? Profile.Headphones
+            : Profile.Speakers;
+
+        data.InputPriorities = data.HeadphoneInputPriorities = data.SpeakerPriorities = data.HeadphonePriorities = null;
+        data.HiddenMics = data.HiddenHeadphoneMics = data.HiddenSpeakers = data.HiddenHeadphones = data.NeverUse = null;
+        data.DeviceCategories = null;
+        data.CurrentMode = null;
+        data.CustomMode = data.KeepExternalPicks = null;
     }
 
     private static SettingsData Read(string path)
     {
-        if (!File.Exists(path)) return new SettingsData();
+        if (!File.Exists(path)) return new SettingsData { Profiles = new ProfileSet() };
         try
         {
-            return JsonSerializer.Deserialize<SettingsData>(File.ReadAllText(path), JsonOptions) ?? new SettingsData();
+            return JsonSerializer.Deserialize<SettingsData>(File.ReadAllText(path), JsonOptions)
+                ?? new SettingsData { Profiles = new ProfileSet() };
         }
         catch (JsonException ex)
         {
@@ -241,7 +174,7 @@ public sealed class SettingsStore
             var backup = $"{path}.corrupt-{DateTime.Now:yyyyMMdd-HHmmss}";
             File.Move(path, backup);
             Log.Error($"Settings were unreadable ({ex.Message}); moved to {backup} and started fresh.");
-            return new SettingsData();
+            return new SettingsData { Profiles = new ProfileSet() };
         }
     }
 
@@ -253,23 +186,41 @@ public sealed class SettingsStore
         File.Move(temp, _path, overwrite: true);
     }
 
+    private sealed class ProfileDevices
+    {
+        public List<string> Outputs { get; set; } = [];
+        public List<string> Inputs { get; set; } = [];
+    }
+
+    private sealed class ProfileSet
+    {
+        public ProfileDevices Speakers { get; set; } = new();
+        public ProfileDevices Headphones { get; set; } = new();
+        public ProfileDevices Manual { get; set; } = new();
+    }
+
+    private enum LegacyCategory { Speaker, Headphone }
+
     private sealed class SettingsData
     {
-        /// <summary>Speaker mode's microphone order (the name predates per-mode profiles).</summary>
-        public List<string> InputPriorities { get; set; } = [];
-        /// <summary>Null only in settings written before per-mode profiles; <see cref="Load"/> fills it.</summary>
-        public List<string>? HeadphoneInputPriorities { get; set; }
-        public List<string> SpeakerPriorities { get; set; } = [];
-        public List<string> HeadphonePriorities { get; set; } = [];
-        public Dictionary<string, OutputCategory> DeviceCategories { get; set; } = [];
-        public OutputCategory CurrentMode { get; set; } = OutputCategory.Speaker;
-        public bool CustomMode { get; set; }
-        public bool KeepExternalPicks { get; set; }
-        public List<string> HiddenMics { get; set; } = [];
-        public List<string>? HiddenHeadphoneMics { get; set; }
-        public List<string> HiddenSpeakers { get; set; } = [];
-        public List<string> HiddenHeadphones { get; set; } = [];
-        public List<string> NeverUse { get; set; } = [];
+        public Profile ActiveProfile { get; set; } = Profile.Speakers;
+        /// <summary>Null only in settings written before profiles; <see cref="Load"/> fills it.</summary>
+        public ProfileSet? Profiles { get; set; }
         public List<StoredDevice> KnownDevices { get; set; } = [];
+
+        // Pre-profile fields: read once for migration, then cleared so they are never written again.
+        public List<string>? InputPriorities { get; set; }
+        public List<string>? HeadphoneInputPriorities { get; set; }
+        public List<string>? SpeakerPriorities { get; set; }
+        public List<string>? HeadphonePriorities { get; set; }
+        public Dictionary<string, LegacyCategory>? DeviceCategories { get; set; }
+        public LegacyCategory? CurrentMode { get; set; }
+        public bool? CustomMode { get; set; }
+        public bool? KeepExternalPicks { get; set; }
+        public List<string>? HiddenMics { get; set; }
+        public List<string>? HiddenHeadphoneMics { get; set; }
+        public List<string>? HiddenSpeakers { get; set; }
+        public List<string>? HiddenHeadphones { get; set; }
+        public List<string>? NeverUse { get; set; }
     }
 }

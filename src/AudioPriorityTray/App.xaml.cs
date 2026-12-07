@@ -64,21 +64,26 @@ public partial class App : Application
     {
         if (_manager is null || _tray is null) return;
 
-        var glyph = _manager.IsActiveOutputMuted ? Glyphs.Mute
-            : !_manager.IsCustomMode && _manager.CurrentMode == OutputCategory.Headphone ? Glyphs.Headphone
-            : Glyphs.VolumeLevel(_manager.Volume);
+        var output = _manager.OutputLevel;
+        var glyph = output is { IsMuted: true } ? Glyphs.Mute
+            : _manager.ActiveProfile == Profile.Headphones ? Glyphs.Headphone
+            : Glyphs.VolumeLevel(output?.Volume ?? 0);
         (string Glyph, bool LightTaskbar, int Size) rendered = (glyph, SystemTheme.SystemUsesLightTheme, _tray.IconSize);
 
-        var mode = _manager.IsCustomMode ? "Manual" : _manager.CurrentMode == OutputCategory.Headphone ? "Headphones" : "Speakers";
-        var output = _manager.CurrentOutputName ?? "No output device";
-        var volume = _manager.IsActiveOutputMuted ? "muted" : $"{Math.Round(_manager.Volume * 100)}%";
-        var tooltip = $"{output}: {volume}\nMode: {mode}";
+        // TrayIcon cuts tooltips at the 127 characters Windows allows; only an output name past
+        // about 80 characters reaches that, and then loses its tail.
+        var outputLine = _manager.CurrentDevice(DeviceFlow.Output) is { } device ? $"{device.Name}: {Describe(output)}" : "No output device";
+        var micLine = _manager.InputLevel is { } input ? $"Microphone: {Describe(input)}" : "No microphone";
+        var tooltip = $"{outputLine}\n{micLine}\nProfile: {_manager.ActiveProfile}";
 
         // Only rebuild the HICON when the picture changes, not on every volume tick.
         var icon = rendered == _renderedIcon ? IntPtr.Zero : TrayIcon.RenderGlyph(glyph, rendered.Size, rendered.LightTaskbar);
         _renderedIcon = rendered;
         _tray.Update(tooltip, icon);
     }
+
+    private static string Describe(EndpointLevel? level) =>
+        level is { IsMuted: true } ? "muted" : $"{Math.Round((level?.Volume ?? 0) * 100)}%";
 
     private POINT TrayAnchor()
     {

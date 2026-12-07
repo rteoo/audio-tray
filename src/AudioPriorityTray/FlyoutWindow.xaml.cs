@@ -196,22 +196,17 @@ public partial class FlyoutWindow : Window
         },
     };
 
-    private void OnSpeakerModeClick(object sender, RoutedEventArgs e) => _viewModel.SelectMode(OutputCategory.Speaker);
+    private void OnSpeakersClick(object sender, RoutedEventArgs e) => _viewModel.SelectProfile(Profile.Speakers);
 
-    private void OnHeadphoneModeClick(object sender, RoutedEventArgs e) => _viewModel.SelectMode(OutputCategory.Headphone);
+    private void OnHeadphonesClick(object sender, RoutedEventArgs e) => _viewModel.SelectProfile(Profile.Headphones);
 
-    private void OnManualModeClick(object sender, RoutedEventArgs e) => _viewModel.EnterManualMode();
+    private void OnManualClick(object sender, RoutedEventArgs e) => _viewModel.SelectProfile(Profile.Manual);
 
-    private void OnEditClick(object sender, RoutedEventArgs e) => _viewModel.ToggleEditMode();
-
-    private void OnVolumeWheel(object sender, MouseWheelEventArgs e)
+    private void OnSoundSettingsClick(object sender, RoutedEventArgs e)
     {
-        _viewModel.NudgeVolume(e.Delta);
-        e.Handled = true;
+        HideFlyout();
+        MainViewModel.OpenSoundSettings();
     }
-
-    private void OnIgnoredClick(object sender, RoutedEventArgs e) =>
-        Menus.Open(_viewModel.BuildIgnoredMenu(), (UIElement)sender, PlacementMode.Top);
 
     private void OnMoreClick(object sender, RoutedEventArgs e) =>
         Menus.Open(_viewModel.BuildAppMenu(_quit), (UIElement)sender, PlacementMode.Top);

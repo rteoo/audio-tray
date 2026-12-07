@@ -65,26 +65,18 @@ public sealed class WindowsAudioDeviceService(SynchronizationContext context) : 
         return true;
     }
 
-    public float GetOutputVolume() =>
-        GetDefaultDeviceId(DeviceFlow.Output) is { } id && GetEndpointVolume(id) is { } volume
-            ? volume.GetMasterVolumeLevelScalar()
-            : 0f;
+    public EndpointLevel? GetLevel(string deviceId) =>
+        GetEndpointVolume(deviceId) is { } volume
+            ? new EndpointLevel(volume.GetMasterVolumeLevelScalar(), volume.GetMute())
+            : null;
 
-    public void SetOutputVolume(float volume)
+    public void SetVolume(string deviceId, float volume)
     {
-        if (GetDefaultDeviceId(DeviceFlow.Output) is { } id && GetEndpointVolume(id) is { } endpoint)
+        if (GetEndpointVolume(deviceId) is { } endpoint)
             endpoint.SetMasterVolumeLevelScalar(Math.Clamp(volume, 0f, 1f), ref _eventContext);
     }
 
-    public bool IsDeviceMuted(string deviceId, DeviceFlow flow)
-    {
-        if (GetEndpointVolume(deviceId) is not { } volume) return false;
-        if (volume.GetMute()) return true;
-        // Some devices report "muted" only as a zero master level.
-        return flow == DeviceFlow.Output && volume.GetMasterVolumeLevelScalar() < 0.01f;
-    }
-
-    public void SetDeviceMuted(string deviceId, bool muted)
+    public void SetMuted(string deviceId, bool muted)
     {
         if (GetEndpointVolume(deviceId) is { } volume) volume.SetMute(muted, ref _eventContext);
     }
