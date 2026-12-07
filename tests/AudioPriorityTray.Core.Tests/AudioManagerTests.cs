@@ -69,6 +69,21 @@ public sealed class AudioManagerTests : IDisposable
     }
 
     [Fact]
+    public void Selecting_the_stand_in_device_makes_it_the_preset_without_switching()
+    {
+        Picks(Profile.Speakers, DeviceFlow.Output, "desk", "usb");
+        var service = new FakeAudioDeviceService().With(Output("desk"));
+        var manager = Start(service);
+        service.SetDefaultCalls.Clear();
+
+        manager.SelectDevice(Output("desk"));
+
+        Assert.Empty(service.SetDefaultCalls);
+        Assert.Equal(["desk", "usb"], _store.History(Profile.Speakers, DeviceFlow.Output));
+        Assert.Equal("desk", manager.Preset(DeviceFlow.Output)?.Id);
+    }
+
+    [Fact]
     public void Each_profile_applies_its_own_presets()
     {
         Picks(Profile.Speakers, DeviceFlow.Output, "desk");

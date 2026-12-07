@@ -14,7 +14,7 @@ public sealed record DeviceOption(string Id, string Name, string Glyph)
 public sealed class FlowViewModel(AudioManager manager, DeviceFlow flow) : ObservableObject
 {
     private readonly string _noun = flow == DeviceFlow.Output ? "output" : "microphone";
-    private string? _selectedId;
+    private DeviceOption? _selectedDevice;
     private double _volume;
     private bool _isMuted;
     private bool _hasLevel;
@@ -26,18 +26,26 @@ public sealed class FlowViewModel(AudioManager manager, DeviceFlow flow) : Obser
     public bool HasDevices => Devices.Count > 0;
 
     /// <summary>The Windows default; choosing another makes it the default and the profile's preset.</summary>
-    public string? SelectedId
+    public DeviceOption? SelectedDevice
     {
-        get => _selectedId;
+        get => _selectedDevice;
         set
         {
-            if (_syncing || value is null || value == _selectedId) return;
-            if (manager.Devices(flow).FirstOrDefault(d => d.Id == value) is not { } device) return;
-            manager.SelectDevice(device);
+            if (_syncing || value is null || value.Id == _selectedDevice?.Id) return;
+            Choose(value);
             // If Windows refused, the box still shows the rejected choice; WPF ignores a change
             // notification raised inside the setter it is calling, so send it once that returns.
-            if (_selectedId != value) SynchronizationContext.Current?.Post(_ => OnPropertyChanged(nameof(SelectedId)), null);
+            if (_selectedDevice?.Id != value.Id) SynchronizationContext.Current?.Post(_ => OnPropertyChanged(nameof(SelectedDevice)), null);
         }
+    }
+
+    /// <summary>
+    /// Uses <paramref name="option"/> and makes it the profile's preset. Choosing the device already
+    /// playing counts too: it may be standing in for an unplugged preset it should now replace.
+    /// </summary>
+    public void Choose(DeviceOption option)
+    {
+        if (manager.Devices(flow).FirstOrDefault(d => d.Id == option.Id) is { } device) manager.SelectDevice(device);
     }
 
     /// <summary>The default device's volume, 0..100.</summary>
@@ -99,9 +107,11 @@ public sealed class FlowViewModel(AudioManager manager, DeviceFlow flow) : Obser
                 OnPropertyChanged(nameof(HasDevices));
             }
 
-            // Clearing the list blanks the box's selection; re-announce so it re-reads the default.
-            if (!Set(ref _selectedId, manager.CurrentId(flow), nameof(SelectedId)) && rebuilt)
-                OnPropertyChanged(nameof(SelectedId));
+            // Clearing the list blanks the box's selection. Bound by value it would stay blank when the
+            // default is unchanged, since re-sending the same value is a no-op; the item is re-sent instead.
+            var current = Devices.FirstOrDefault(o => o.Id == manager.CurrentId(flow));
+            if (!Set(ref _selectedDevice, current, nameof(SelectedDevice)) && rebuilt)
+                OnPropertyChanged(nameof(SelectedDevice));
 
             var level = manager.Level(flow);
             HasLevel = level is not null;

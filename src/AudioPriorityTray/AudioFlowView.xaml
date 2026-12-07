@@ -9,11 +9,17 @@
   <StackPanel>
     <TextBlock Text="{Binding Title}" FontWeight="SemiBold" Margin="0,0,0,8" />
 
-    <ComboBox ItemsSource="{Binding Devices}" SelectedValuePath="Id"
-              SelectedValue="{Binding SelectedId, Mode=TwoWay}"
+    <ComboBox ItemsSource="{Binding Devices}"
+              SelectedItem="{Binding SelectedDevice, Mode=TwoWay}"
               IsEnabled="{Binding HasDevices}" HorizontalContentAlignment="Stretch"
               TextSearch.TextPath="Name"
               AutomationProperties.Name="{Binding Title, StringFormat='{}{0} device'}">
+      <ComboBox.ItemContainerStyle>
+        <Style TargetType="ComboBoxItem" BasedOn="{StaticResource {x:Type ComboBoxItem}}">
+          <EventSetter Event="PreviewMouseLeftButtonUp" Handler="OnDeviceItemMouseUp" />
+          <EventSetter Event="PreviewKeyDown" Handler="OnDeviceItemKeyDown" />
+        </Style>
+      </ComboBox.ItemContainerStyle>
       <ComboBox.ItemTemplate>
         <DataTemplate DataType="{x:Type vm:DeviceOption}">
           <Grid ToolTip="{Binding Name}">
