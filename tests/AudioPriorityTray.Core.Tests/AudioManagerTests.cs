@@ -301,6 +301,66 @@ public sealed class AudioManagerTests : IDisposable
     }
 
     [Fact]
+    public void Toggling_input_mute_flips_the_default_microphone_only()
+    {
+        var service = new FakeAudioDeviceService().With(Input("headset"), Input("webcam"));
+        var manager = Start(service);
+        var raised = 0;
+        manager.Changed += (_, _) => raised++;
+
+        manager.ToggleInputMute();
+
+        Assert.True(manager.IsActiveInputMuted);
+        Assert.True(service.IsDeviceMuted("headset", DeviceFlow.Input));
+        Assert.False(service.IsDeviceMuted("webcam", DeviceFlow.Input));
+        Assert.True(raised > 0);
+
+        manager.ToggleInputMute();
+
+        Assert.False(manager.IsActiveInputMuted);
+        Assert.False(service.IsDeviceMuted("headset", DeviceFlow.Input));
+    }
+
+    [Fact]
+    public void Input_mute_tracks_changes_made_outside_the_app()
+    {
+        var service = new FakeAudioDeviceService().With(Input("mic"));
+        var manager = Start(service);
+
+        service.SetMuted("mic", true);
+
+        Assert.True(manager.IsActiveInputMuted);
+    }
+
+    [Fact]
+    public void Toggling_input_mute_without_a_microphone_does_nothing()
+    {
+        var service = new FakeAudioDeviceService().With(Output("desk"));
+        var manager = Start(service);
+
+        manager.ToggleInputMute();
+
+        Assert.False(manager.IsActiveInputMuted);
+        Assert.False(service.IsDeviceMuted("desk", DeviceFlow.Output));
+    }
+
+    [Fact]
+    public void A_specific_device_can_be_muted_and_unmuted()
+    {
+        var service = new FakeAudioDeviceService().With(Input("headset"), Input("webcam"));
+        var manager = Start(service);
+
+        manager.SetDeviceMuted(Input("webcam"), true);
+
+        Assert.True(manager.IsDeviceMuted(Input("webcam")));
+        Assert.False(manager.IsActiveInputMuted);
+
+        manager.SetDeviceMuted(Input("webcam"), false);
+
+        Assert.False(manager.IsDeviceMuted(Input("webcam")));
+    }
+
+    [Fact]
     public void Volume_is_clamped_and_applied_to_the_default_output()
     {
         var service = new FakeAudioDeviceService().With(Output("desk"));

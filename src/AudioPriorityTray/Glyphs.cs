@@ -15,6 +15,7 @@ internal static class Glyphs
     public const string Mute = "\uE74F";
     public const string Headphone = "\uE7F6";
     public const string Microphone = "\uE720";
+    public const string MicrophoneOff = "\uEC54";
     public const string Accept = "\uE8FB";
     public const string Hide = "\uED1A";
     public const string View = "\uE890";

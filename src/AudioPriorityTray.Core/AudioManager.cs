@@ -58,6 +58,9 @@ public sealed class AudioManager : IDisposable
     public float Volume { get; private set; }
     public IReadOnlySet<string> MutedDeviceIds { get; private set; } = new HashSet<string>();
     public bool IsActiveOutputMuted { get; private set; }
+
+    /// <summary>Whether the default microphone is muted; false when there is no microphone.</summary>
+    public bool IsActiveInputMuted { get; private set; }
     public DateTimeOffset Now => _time.GetUtcNow();
 
     public IReadOnlyList<AudioDevice> Devices(PriorityList list) => list switch
@@ -223,6 +226,23 @@ public sealed class AudioManager : IDisposable
         RaiseChanged();
     }
 
+    public void SetDeviceMuted(AudioDevice device, bool muted)
+    {
+        if (!device.IsConnected) return;
+        _service.SetDeviceMuted(device.Id, muted);
+        RefreshVolumeAndMute();
+        RaiseChanged();
+    }
+
+    /// <summary>Flips the system mute of the default microphone.</summary>
+    public void ToggleInputMute()
+    {
+        if (CurrentInputId is not { } input) return;
+        _service.SetDeviceMuted(input, !IsActiveInputMuted);
+        RefreshVolumeAndMute();
+        RaiseChanged();
+    }
+
     // MARK: Refresh
 
     public void RefreshDevices()
@@ -285,6 +305,7 @@ public sealed class AudioManager : IDisposable
         }
         MutedDeviceIds = muted;
         IsActiveOutputMuted = CurrentOutputId is { } output && _service.IsDeviceMuted(output, DeviceFlow.Output);
+        IsActiveInputMuted = CurrentInputId is { } input && _service.IsDeviceMuted(input, DeviceFlow.Input);
     }
 
     private void RefreshAndReapply(PriorityList list)

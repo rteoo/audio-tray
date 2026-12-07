@@ -31,7 +31,8 @@ where it deliberately deviates.
 
 ## Keyboard contract
 
-- Tab reaches the mode tiles, volume slider, each device row, each row's "…" button, and the footer.
+- Tab reaches the mode tiles, volume slider, each device row, each row's "…" button, and the footer;
+  the Microphones header's mute button comes just before the first microphone row.
 - On a row: Enter or Space activates it, Up/Down moves between rows, Ctrl+Up/Down reorders it (the
   non-drag route for drag-to-reorder), and Shift+F10 or the menu key opens its actions.
 - Escape closes the flyout.

@@ -8,12 +8,31 @@ public sealed class SectionViewModel(AudioManager manager, PriorityList list, st
 {
     private bool _isVisible = true;
     private bool _isEmpty = true;
+    private bool _canToggleMute;
+    private bool _isMuted;
 
     public string Title { get; } = title;
     public string Glyph { get; } = glyph;
     public ObservableCollection<DeviceRowViewModel> Rows { get; } = [];
     public bool IsVisible { get => _isVisible; private set => Set(ref _isVisible, value); }
     public bool IsEmpty { get => _isEmpty; private set => Set(ref _isEmpty, value); }
+
+    /// <summary>The microphones header's mute button, for the default microphone.</summary>
+    public bool CanToggleMute { get => _canToggleMute; private set => Set(ref _canToggleMute, value); }
+
+    public bool IsMuted
+    {
+        get => _isMuted;
+        private set
+        {
+            if (!Set(ref _isMuted, value)) return;
+            OnPropertyChanged(nameof(MuteGlyph));
+            OnPropertyChanged(nameof(MuteLabel));
+        }
+    }
+
+    public string MuteGlyph => IsMuted ? Glyphs.MicrophoneOff : Glyphs.Microphone;
+    public string MuteLabel => IsMuted ? "Unmute microphone" : "Mute microphone";
 
     public void Sync(bool isVisible)
     {
@@ -32,7 +51,11 @@ public sealed class SectionViewModel(AudioManager manager, PriorityList list, st
             Rows[i].Update(manager, devices[i], i, currentId, list);
 
         IsEmpty = devices.Count == 0;
+        CanToggleMute = list == PriorityList.Input && manager.CurrentInputId is not null;
+        IsMuted = CanToggleMute && manager.IsActiveInputMuted;
     }
+
+    public void ToggleMute() => manager.ToggleInputMute();
 
     public void Move(int from, int to) => manager.MoveDevice(list, from, to);
 
@@ -59,6 +82,14 @@ public sealed class SectionViewModel(AudioManager manager, PriorityList list, st
                 entries.Add(new("Move to Speakers", Glyphs.Volume, () => manager.SetCategory(OutputCategory.Speaker, device)));
             if (list != PriorityList.Headphone)
                 entries.Add(new("Move to Headphones", Glyphs.Headphone, () => manager.SetCategory(OutputCategory.Headphone, device)));
+            entries.Add(MenuEntry.Separator);
+        }
+
+        if (list == PriorityList.Input && device.IsConnected)
+        {
+            entries.Add(row.IsMuted
+                ? new("Unmute", Glyphs.Microphone, () => manager.SetDeviceMuted(device, false))
+                : new("Mute", Glyphs.MicrophoneOff, () => manager.SetDeviceMuted(device, true)));
             entries.Add(MenuEntry.Separator);
         }
 

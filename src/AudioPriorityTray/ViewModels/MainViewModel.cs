@@ -107,6 +107,7 @@ public sealed class MainViewModel : ObservableObject
             new("Headphones", null, () => SelectMode(OutputCategory.Headphone), IsChecked: IsHeadphoneMode),
             new("Manual", null, EnterManualMode, IsChecked: IsCustomMode),
             MenuEntry.Separator,
+            .. MicrophoneMuteEntries(),
             new("Keep devices picked in Windows", null, () => _manager.SetKeepExternalPicks(!_manager.KeepExternalPicks),
                 IsChecked: _manager.KeepExternalPicks),
             new("Sound settings", Glyphs.Settings, () => OpenSettings("ms-settings:sound")),
@@ -117,6 +118,14 @@ public sealed class MainViewModel : ObservableObject
             new("Quit", Glyphs.Close, quit),
         ]);
         return entries;
+    }
+
+    /// <summary>Quick system mute for the default microphone; nothing when no microphone is connected.</summary>
+    private IEnumerable<MenuEntry> MicrophoneMuteEntries()
+    {
+        if (_manager.CurrentInputId is null) yield break;
+        yield return new("Mute microphone", null, _manager.ToggleInputMute, IsChecked: _manager.IsActiveInputMuted);
+        yield return MenuEntry.Separator;
     }
 
     private static void OpenSettings(string uri) =>

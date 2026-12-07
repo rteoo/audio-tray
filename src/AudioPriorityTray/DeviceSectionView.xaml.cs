@@ -141,6 +141,8 @@ public partial class DeviceSectionView : UserControl
         if (RowOf(sender) is { } row) Menus.Open(Section.BuildMenu(row), (UIElement)sender, PlacementMode.Bottom);
     }
 
+    private void OnMuteClick(object sender, RoutedEventArgs e) => Section.ToggleMute();
+
     private void OnRowKeyDown(object sender, KeyEventArgs e)
     {
         // Only when the row itself has focus; its "..." button handles its own keys.

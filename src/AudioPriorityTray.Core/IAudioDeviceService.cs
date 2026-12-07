@@ -26,5 +26,8 @@ public interface IAudioDeviceService : IDisposable
 
     bool IsDeviceMuted(string deviceId, DeviceFlow flow);
 
+    /// <summary>Sets the endpoint's system mute, the same switch Windows Settings flips.</summary>
+    void SetDeviceMuted(string deviceId, bool muted);
+
     void StartListening();
 }

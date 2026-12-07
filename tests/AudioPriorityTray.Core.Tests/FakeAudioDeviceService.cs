@@ -76,6 +76,8 @@ internal sealed class FakeAudioDeviceService : IAudioDeviceService
     public bool IsDeviceMuted(string deviceId, DeviceFlow flow) =>
         _muted.Contains(deviceId) || (flow == DeviceFlow.Output && _volumes.GetValueOrDefault(deviceId, 0.5f) < 0.01f);
 
+    public void SetDeviceMuted(string deviceId, bool muted) => SetMuted(deviceId, muted);
+
     public void StartListening()
     {
     }

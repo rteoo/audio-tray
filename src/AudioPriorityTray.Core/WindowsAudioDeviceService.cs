@@ -84,6 +84,11 @@ public sealed class WindowsAudioDeviceService(SynchronizationContext context) : 
         return flow == DeviceFlow.Output && volume.GetMasterVolumeLevelScalar() < 0.01f;
     }
 
+    public void SetDeviceMuted(string deviceId, bool muted)
+    {
+        if (GetEndpointVolume(deviceId) is { } volume) volume.SetMute(muted, ref _eventContext);
+    }
+
     public void StartListening()
     {
         if (_notificationClient is not null) return;
