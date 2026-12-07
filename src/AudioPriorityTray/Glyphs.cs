@@ -15,14 +15,7 @@ internal static class Glyphs
     public const string Mute = "\uE74F";
     public const string Headphone = "\uE7F6";
     public const string Microphone = "\uE720";
-    public const string Accept = "\uE8FB";
-    public const string Hide = "\uED1A";
-    public const string View = "\uE890";
-    public const string Delete = "\uE74D";
-    public const string Blocked = "\uE733";
-    public const string Disconnected = "\uE8CD";
-    public const string Up = "\uE70E";
-    public const string Down = "\uE70D";
+    public const string MicrophoneOff = "\uEC54";
     public const string Settings = "\uE713";
     public const string Close = "\uE711";
 

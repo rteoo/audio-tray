@@ -6,18 +6,24 @@ public sealed class AudioManagerTests : IDisposable
 {
     private readonly string _directory = Directory.CreateTempSubdirectory("AudioPriorityTrayTests").FullName;
     private readonly SettingsStore _store;
+    private readonly ManualTime _time = new();
 
     public AudioManagerTests() => _store = new SettingsStore(Path.Combine(_directory, "settings.json"));
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
 
-    private AudioManager Start(FakeAudioDeviceService service) => new(service, _store);
+    private AudioManager Start(FakeAudioDeviceService service) => new(service, _store, _time);
+
+    private void Picks(Profile profile, DeviceFlow flow, params string[] oldestFirst)
+    {
+        foreach (var id in oldestFirst) _store.RecordPick(profile, flow, id);
+    }
 
     [Fact]
-    public void Startup_applies_the_highest_priority_devices()
+    public void Startup_applies_the_active_profiles_presets()
     {
-        _store.SavePriorities([Output("monitor"), Output("desk")], PriorityList.Speaker);
-        _store.SavePriorities([Input("usb-mic"), Input("webcam")], PriorityList.Input);
+        Picks(Profile.Speakers, DeviceFlow.Output, "desk", "monitor");
+        Picks(Profile.Speakers, DeviceFlow.Input, "usb-mic");
         var service = new FakeAudioDeviceService().With(Output("desk"), Output("monitor"), Input("webcam"), Input("usb-mic"));
 
         var manager = Start(service);
@@ -28,287 +34,223 @@ public sealed class AudioManagerTests : IDisposable
     }
 
     [Fact]
-    public void First_run_starts_in_the_mode_of_the_current_output()
+    public void A_profile_without_picks_starts_from_the_windows_default()
+    {
+        var service = new FakeAudioDeviceService().With(Output("desk"), Output("monitor"), Input("mic"));
+
+        var manager = Start(service);
+
+        Assert.Empty(service.SetDefaultCalls);
+        Assert.Equal("desk", manager.Preset(DeviceFlow.Output)?.Id);
+        Assert.Equal("mic", manager.Preset(DeviceFlow.Input)?.Id);
+    }
+
+    [Fact]
+    public void First_run_starts_in_headphones_when_headphones_are_playing()
     {
         var service = new FakeAudioDeviceService().With(Output("hp", "Headphones (G522)"), Output("desk", "Desk Speakers"));
 
         var manager = Start(service);
 
-        Assert.Equal(OutputCategory.Headphone, manager.CurrentMode);
+        Assert.Equal(Profile.Headphones, manager.ActiveProfile);
         Assert.Equal("hp", service.DefaultOutput);
     }
 
     [Fact]
-    public void Later_runs_keep_the_saved_mode()
+    public void Selecting_a_device_makes_it_the_default_and_the_profiles_preset()
     {
-        _store.CurrentMode = OutputCategory.Speaker;
-        var service = new FakeAudioDeviceService().With(Output("hp", "Headphones (G522)"), Output("desk", "Desk Speakers"));
-
-        var manager = new AudioManager(service, new SettingsStore(Path.Combine(_directory, "settings.json")));
-
-        Assert.Equal(OutputCategory.Speaker, manager.CurrentMode);
-        Assert.Equal("desk", service.DefaultOutput);
-    }
-
-    [Fact]
-    public void Disconnecting_the_last_headphone_returns_to_speaker_mode()
-    {
-        var service = new FakeAudioDeviceService().With(Output("desk", "Desk Speakers"));
-        var manager = Start(service);
-        service.Connect(Output("bt", "AirPods"));
-
-        service.Disconnect("bt");
-
-        Assert.Equal(OutputCategory.Speaker, manager.CurrentMode);
-        Assert.Equal("desk", service.DefaultOutput);
-    }
-
-    [Fact]
-    public void Manual_mode_never_switches_automatically()
-    {
-        var service = new FakeAudioDeviceService().With(Output("desk", "Desk Speakers"));
-        var manager = Start(service);
-        manager.SetCustomMode(true);
-
-        service.Connect(Output("bt", "AirPods"));
-
-        Assert.Equal(OutputCategory.Speaker, manager.CurrentMode);
-        Assert.Equal("desk", service.DefaultOutput);
-    }
-
-    [Fact]
-    public void Automatic_mode_reverts_an_external_default_change()
-    {
-        _store.SavePriorities([Output("desk"), Output("monitor")], PriorityList.Speaker);
         var service = new FakeAudioDeviceService().With(Output("desk"), Output("monitor"));
-        Start(service);
-
-        service.ChangeDefaultExternally("monitor");
-
-        Assert.Equal("desk", service.DefaultOutput);
-    }
-
-    [Fact]
-    public void Kept_external_picks_survive_until_a_device_comes_or_goes()
-    {
-        _store.SavePriorities([Output("desk"), Output("monitor")], PriorityList.Speaker);
-        _store.SavePriorities([Input("usb-mic"), Input("webcam")], PriorityList.Input);
-        var service = new FakeAudioDeviceService().With(Output("desk"), Output("monitor"), Input("usb-mic"), Input("webcam"));
         var manager = Start(service);
-        manager.SetKeepExternalPicks(true);
 
-        service.ChangeDefaultExternally("monitor");
-        service.ChangeDefaultExternally("webcam");
-        service.ChangeDefaultExternally("webcam"); // any later notification that changes nothing
+        manager.SelectDevice(Output("monitor"));
 
         Assert.Equal("monitor", service.DefaultOutput);
-        Assert.Equal("webcam", service.DefaultInput);
-
-        service.Connect(Output("hdmi", "Monitor Speakers"));
-
-        Assert.Equal("desk", service.DefaultOutput);
-        Assert.Equal("usb-mic", service.DefaultInput);
+        Assert.Equal(["monitor", "desk"], _store.History(Profile.Speakers, DeviceFlow.Output));
     }
 
     [Fact]
-    public void Turning_off_kept_picks_reapplies_the_ranking()
+    public void Each_profile_applies_its_own_presets()
     {
-        _store.SavePriorities([Output("desk"), Output("monitor")], PriorityList.Speaker);
-        var service = new FakeAudioDeviceService().With(Output("desk"), Output("monitor"));
+        Picks(Profile.Speakers, DeviceFlow.Output, "desk");
+        Picks(Profile.Speakers, DeviceFlow.Input, "webcam");
+        Picks(Profile.Headphones, DeviceFlow.Output, "hp");
+        Picks(Profile.Headphones, DeviceFlow.Input, "headset-mic");
+        var service = new FakeAudioDeviceService().With(Output("desk"), Headphone("hp"), Input("webcam"), Input("headset-mic"));
         var manager = Start(service);
-        manager.SetKeepExternalPicks(true);
-        service.ChangeDefaultExternally("monitor");
 
-        manager.SetKeepExternalPicks(false);
+        manager.SetProfile(Profile.Headphones);
+        Assert.Equal(("hp", "headset-mic"), (service.DefaultOutput, service.DefaultInput));
 
-        Assert.False(manager.KeepExternalPicks);
+        manager.SetProfile(Profile.Speakers);
+        Assert.Equal(("desk", "webcam"), (service.DefaultOutput, service.DefaultInput));
+    }
+
+    [Fact]
+    public void An_unplugged_preset_falls_back_to_the_latest_connected_pick_and_comes_back()
+    {
+        Picks(Profile.Speakers, DeviceFlow.Output, "desk", "monitor");
+        var service = new FakeAudioDeviceService().With(Output("tv"), Output("desk"), Output("monitor"));
+        var manager = Start(service);
+
+        service.Disconnect("monitor");
         Assert.Equal("desk", service.DefaultOutput);
+
+        _time.Advance(TimeSpan.FromMinutes(1));
+        service.Connect(Output("monitor"));
+        Assert.Equal("monitor", service.DefaultOutput);
+        Assert.Equal(["monitor", "desk"], _store.History(Profile.Speakers, DeviceFlow.Output));
     }
 
     [Fact]
-    public void Default_is_not_reapplied_when_it_is_already_current()
+    public void With_no_pick_connected_the_windows_default_stands_without_becoming_the_preset()
     {
-        var service = new FakeAudioDeviceService().With(Output("desk"), Input("mic"));
-        Start(service);
-        service.SetDefaultCalls.Clear();
-
-        service.Connect(Output("hdmi", "Monitor Speakers"));
-
-        Assert.Empty(service.SetDefaultCalls);
-    }
-
-    [Fact]
-    public void Never_use_devices_are_skipped_by_auto_selection()
-    {
-        _store.SavePriorities([Output("desk"), Output("monitor")], PriorityList.Speaker);
+        Picks(Profile.Speakers, DeviceFlow.Output, "monitor");
         var service = new FakeAudioDeviceService().With(Output("monitor"), Output("desk"));
         var manager = Start(service);
 
-        manager.SetNeverUse(Output("desk"), true);
+        service.Disconnect("monitor");
 
-        Assert.Equal("monitor", service.DefaultOutput);
-        Assert.DoesNotContain(manager.SpeakerDevices, d => d.Id == "desk");
-        Assert.Contains(manager.HiddenSpeakerDevices, d => d.Id == "desk");
+        Assert.Equal("desk", manager.CurrentOutputId);
+        Assert.Equal("monitor", manager.Preset(DeviceFlow.Output)?.Id);
+        Assert.False(manager.IsConnected("monitor"));
     }
 
     [Fact]
-    public void Reordering_the_active_list_applies_the_new_top_device()
+    public void Connecting_a_headphone_switches_to_headphones_and_unplugging_it_switches_back()
     {
-        var service = new FakeAudioDeviceService().With(Output("desk"), Output("monitor"));
+        Picks(Profile.Speakers, DeviceFlow.Output, "desk");
+        var service = new FakeAudioDeviceService().With(Output("desk"));
         var manager = Start(service);
-        Assert.Equal("desk", service.DefaultOutput);
 
-        manager.MoveDevice(PriorityList.Speaker, from: 1, to: 0);
-
-        Assert.Equal(["monitor", "desk"], manager.SpeakerDevices.Select(d => d.Id));
-        Assert.Equal("monitor", service.DefaultOutput);
-        Assert.Equal(["monitor", "desk"], new SettingsStore(Path.Combine(_directory, "settings.json"))
-            .SortByPriority([Output("desk"), Output("monitor")], PriorityList.Speaker).Select(d => d.Id));
-    }
-
-    [Fact]
-    public void Each_mode_keeps_its_own_microphone_order()
-    {
-        _store.CurrentMode = OutputCategory.Speaker;
-        var service = new FakeAudioDeviceService().With(
-            Output("desk", "Desk Speakers"), Output("hp", "Headphones (G522)"), Input("webcam"), Input("headset-mic"));
-        var manager = Start(service);
-        Assert.Equal("webcam", service.DefaultInput);
-
-        manager.SetMode(OutputCategory.Headphone);
-        manager.MoveDevice(PriorityList.Input, from: 1, to: 0);
-        Assert.Equal("headset-mic", service.DefaultInput);
-
-        manager.SetMode(OutputCategory.Speaker);
-
-        Assert.Equal(["webcam", "headset-mic"], manager.InputDevices.Select(d => d.Id));
-        Assert.Equal("webcam", service.DefaultInput);
-    }
-
-    [Fact]
-    public void Connecting_headphones_switches_to_headphone_mode_and_its_devices()
-    {
-        _store.SavePriorities([Input("webcam"), Input("headset-mic")], PriorityList.Input);
-        _store.CurrentMode = OutputCategory.Headphone;
-        _store.SavePriorities([Input("headset-mic"), Input("webcam")], PriorityList.Input);
-        _store.CurrentMode = OutputCategory.Speaker;
-        var service = new FakeAudioDeviceService().With(Output("desk", "Desk Speakers"), Input("webcam"), Input("headset-mic"));
-        var manager = Start(service);
-        Assert.Equal("webcam", service.DefaultInput);
-
-        service.Connect(Output("hp", "Headphones (G522)"));
-
-        Assert.Equal(OutputCategory.Headphone, manager.CurrentMode);
-        Assert.Equal(OutputCategory.Headphone, _store.CurrentMode);
+        service.Connect(Headphone("hp"));
+        Assert.Equal(Profile.Headphones, manager.ActiveProfile);
         Assert.Equal("hp", service.DefaultOutput);
-        Assert.Equal("headset-mic", service.DefaultInput);
-        Assert.Equal(["headset-mic", "webcam"], manager.InputDevices.Select(d => d.Id));
-    }
 
-    [Fact]
-    public void Reordering_an_inactive_category_does_not_switch_output()
-    {
-        var service = new FakeAudioDeviceService().With(Output("desk", "Desk Speakers"), Output("hp1", "Headset A"), Output("hp2", "Headset B"));
-        var manager = Start(service);
-        manager.SetCustomMode(true);
-        manager.SetMode(OutputCategory.Speaker);
-
-        manager.MoveDevice(PriorityList.Headphone, from: 1, to: 0);
-
+        _time.Advance(TimeSpan.FromMinutes(1));
+        service.Disconnect("hp");
+        Assert.Equal(Profile.Speakers, manager.ActiveProfile);
         Assert.Equal("desk", service.DefaultOutput);
     }
 
     [Fact]
-    public void Move_down_uses_insert_before_semantics()
+    public void A_device_picked_only_as_a_speaker_never_triggers_headphones()
     {
-        var service = new FakeAudioDeviceService().With(Input("a"), Input("b"), Input("c"));
+        Picks(Profile.Speakers, DeviceFlow.Output, "desk", "studio");
+        var service = new FakeAudioDeviceService().With(Output("desk"));
         var manager = Start(service);
 
-        manager.MoveDevice(PriorityList.Input, from: 0, to: 2);
+        service.Connect(new AudioDevice("studio", "Studio Headphones out", DeviceFlow.Output));
 
-        Assert.Equal(["b", "a", "c"], manager.InputDevices.Select(d => d.Id));
+        Assert.Equal(Profile.Speakers, manager.ActiveProfile);
+        Assert.Equal("studio", service.DefaultOutput);
     }
 
     [Fact]
-    public void Ignoring_the_active_device_falls_back_to_the_next_one()
+    public void Manual_is_never_entered_or_left_automatically()
     {
-        var service = new FakeAudioDeviceService().With(Output("desk"), Output("monitor"));
+        var service = new FakeAudioDeviceService().With(Output("desk"));
+        var manager = Start(service);
+        manager.SetProfile(Profile.Manual);
+
+        service.Connect(Headphone("hp"));
+
+        Assert.Equal(Profile.Manual, manager.ActiveProfile);
+        Assert.Equal("desk", service.DefaultOutput);
+    }
+
+    [Fact]
+    public void A_default_picked_in_windows_becomes_the_active_profiles_preset()
+    {
+        var service = new FakeAudioDeviceService().With(Output("desk"), Output("monitor"), Input("mic"), Input("webcam"));
         var manager = Start(service);
 
-        manager.HideDevice(Output("desk"), PriorityList.Speaker);
+        service.ChangeDefaultExternally("monitor");
+        service.ChangeDefaultExternally("webcam");
 
         Assert.Equal("monitor", service.DefaultOutput);
-        Assert.Equal(["desk"], manager.HiddenSpeakerDevices.Select(d => d.Id));
-        Assert.Single(manager.AllHiddenDevices);
+        Assert.Equal("monitor", manager.Preset(DeviceFlow.Output)?.Id);
+        Assert.Equal("webcam", manager.Preset(DeviceFlow.Input)?.Id);
+        Assert.Empty(service.SetDefaultCalls);
+        Assert.Empty(_store.History(Profile.Headphones, DeviceFlow.Output));
     }
 
     [Fact]
-    public void Moving_a_device_to_headphones_changes_its_list()
+    public void A_default_moved_by_windows_right_after_a_device_change_is_reverted()
     {
-        var service = new FakeAudioDeviceService().With(Output("desk", "Desk Speakers"), Output("dac", "USB DAC"));
+        var service = new FakeAudioDeviceService().With(Output("desk"));
         var manager = Start(service);
 
-        manager.SetCategory(OutputCategory.Headphone, Output("dac", "USB DAC"));
+        service.Connect(Output("usb"));
+        _time.Advance(TimeSpan.FromMilliseconds(500));
+        service.ChangeDefaultExternally("usb");
 
-        Assert.Equal(["desk"], manager.SpeakerDevices.Select(d => d.Id));
-        Assert.Equal(["dac"], manager.HeadphoneDevices.Select(d => d.Id));
+        Assert.Equal("desk", service.DefaultOutput);
+        Assert.Equal(["desk"], _store.History(Profile.Speakers, DeviceFlow.Output));
     }
 
     [Fact]
-    public void Edit_mode_lists_disconnected_and_ignored_devices()
+    public void Volume_and_mute_act_on_each_flows_default_endpoint()
     {
-        var service = new FakeAudioDeviceService().With(Output("desk"), Output("monitor"));
+        var service = new FakeAudioDeviceService().With(Output("desk"), Input("mic"), Input("webcam"));
         var manager = Start(service);
-        manager.HideDevice(Output("monitor"), PriorityList.Speaker);
-        service.Disconnect("desk");
 
-        manager.ToggleEditMode();
+        manager.SetVolume(DeviceFlow.Output, 1.4f);
+        manager.SetVolume(DeviceFlow.Input, 0.3f);
+        manager.ToggleMute(DeviceFlow.Input);
 
-        Assert.Equivalent(new[] { ("monitor", true), ("desk", false) },
-            manager.SpeakerDevices.Select(d => (d.Id, d.IsConnected)));
-        Assert.Empty(manager.AllHiddenDevices);
+        Assert.Equal(new EndpointLevel(1f, false), manager.OutputLevel);
+        Assert.Equal(new EndpointLevel(0.3f, true), manager.InputLevel);
+        Assert.Equal(new EndpointLevel(0.3f, true), service.GetLevel("mic"));
+        Assert.Equal(new EndpointLevel(0.5f, false), service.GetLevel("webcam"));
     }
 
     [Fact]
-    public void Forgetting_a_device_removes_it_from_edit_mode()
-    {
-        var service = new FakeAudioDeviceService().With(Output("desk"), Output("old"));
-        var manager = Start(service);
-        service.Disconnect("old");
-        manager.ToggleEditMode();
-
-        manager.ForgetDevice(manager.SpeakerDevices.Single(d => d.Id == "old"));
-
-        Assert.Equal(["desk"], manager.SpeakerDevices.Select(d => d.Id));
-    }
-
-    [Fact]
-    public void System_events_track_mute_state_and_raise_changed()
+    public void Level_changes_made_in_windows_are_tracked()
     {
         var service = new FakeAudioDeviceService().With(Output("desk"), Input("mic"));
         var manager = Start(service);
         var raised = 0;
         manager.Changed += (_, _) => raised++;
 
-        service.Connect(Output("hdmi"));
-        service.SetMuted("desk", true);
-        service.SetMuted("mic", true);
+        service.ChangeLevelExternally("mic", muted: true);
+        service.ChangeLevelExternally("desk", volume: 0.8f);
 
-        Assert.True(manager.IsActiveOutputMuted);
-        Assert.True(manager.IsDeviceMuted(Output("desk")));
-        Assert.True(manager.IsDeviceMuted(Input("mic")));
-        Assert.Equal(3, raised);
+        Assert.True(manager.InputLevel?.IsMuted);
+        Assert.Equal(0.8f, manager.OutputLevel?.Volume);
+        Assert.Equal(2, raised);
     }
 
     [Fact]
-    public void Volume_is_clamped_and_applied_to_the_default_output()
+    public void Levels_follow_the_default_when_it_changes()
+    {
+        var service = new FakeAudioDeviceService().With(Output("desk"), Output("monitor"));
+        service.ChangeLevelExternally("monitor", volume: 0.9f, muted: true);
+        var manager = Start(service);
+
+        manager.SelectDevice(Output("monitor"));
+
+        Assert.Equal(new EndpointLevel(0.9f, true), manager.OutputLevel);
+    }
+
+    [Fact]
+    public void Without_a_microphone_there_is_no_input_level_and_mute_does_nothing()
     {
         var service = new FakeAudioDeviceService().With(Output("desk"));
         var manager = Start(service);
 
-        manager.SetVolume(1.4f);
+        manager.ToggleMute(DeviceFlow.Input);
+        manager.SetVolume(DeviceFlow.Input, 1f);
 
-        Assert.Equal(1f, manager.Volume);
-        Assert.Equal(1f, service.GetOutputVolume());
+        Assert.Null(manager.InputLevel);
+        Assert.False(service.GetLevel("desk")?.IsMuted);
+    }
+
+    private sealed class ManualTime : TimeProvider
+    {
+        private DateTimeOffset _now = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+        public override DateTimeOffset GetUtcNow() => _now;
+
+        public void Advance(TimeSpan by) => _now += by;
     }
 }

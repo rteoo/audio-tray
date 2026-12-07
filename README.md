@@ -4,12 +4,12 @@
   <img src="icon.png" width="128" height="128" alt="AudioTray icon">
 </p>
 
-A native Windows 11 system-tray app that manages audio device priorities automatically. Rank your
-speakers, headphones, and microphones; the app keeps the highest-priority connected device as the
-Windows default, and switches when devices come and go.
+A native Windows 11 system-tray app that switches your audio setup by profile. Speakers, Headphones
+and Manual each remember their own output and microphone; the app keeps the active profile's
+devices as the Windows defaults, and switches profile when headphones come and go.
 
-This is a Windows rebuild of [AudioPriorityBar](https://github.com/tobi/AudioPriorityBar), a macOS
-menu bar app with the same priority model.
+This started as a Windows rebuild of [AudioPriorityBar](https://github.com/tobi/AudioPriorityBar),
+a macOS menu bar app with a priority model.
 
 ![Windows 11](https://img.shields.io/badge/Windows-11-blue)
 ![.NET](https://img.shields.io/badge/.NET-10-purple)
@@ -19,25 +19,26 @@ menu bar app with the same priority model.
 
 ## Features
 
-- **Priority-based auto-switching**: when a higher-priority device connects, it becomes the Windows
-  default for all roles (console, multimedia, and communications).
-- **Speaker and headphone modes**: outputs are either speakers or headphones, each with its own
-  priority list. Connecting a new headphone switches to headphone mode; unplugging the last one
-  switches back to speakers.
+- **Profiles**: Speakers, Headphones and Manual each keep a preset output and microphone. Pick a
+  profile and its devices become the Windows default for all roles (console, multimedia, and
+  communications).
+- **Device dropdowns**: one for output, one for input. A pick becomes the Windows default and the
+  active profile's preset.
+- **Fallback to your last picks**: each profile remembers what you picked, newest first. While the
+  preset is unplugged, the most recent pick that's still connected stands in, and the preset comes
+  back as soon as it reconnects.
+- **Automatic Speakers/Headphones switching**: connecting a headphone switches to the Headphones
+  profile; unplugging the last one switches back to Speakers. Manual never switches on its own.
+- **Follows Windows**: a default you pick in Windows Settings or the volume flyout becomes the
+  active profile's new preset, and volume and mute changes made anywhere show up live.
+- **Volume and mute for both**: a slider (or the mouse wheel, 2% per notch) and a mute switch for the
+  default output and the default microphone. Mute output and Mute microphone are also one click away
+  in the tray menu.
 - **Headphone detection that works in any language**: devices are classified by the form factor the
   driver reports (headphones or headset), with a name-keyword fallback. Localized names like
-  "Fones de ouvido" still classify correctly.
-- **Manual mode**: turns off auto-switching so you pick devices yourself.
-- **Keep devices picked in Windows** (app menu, off by default): a default you pick outside the app
-  stays until a device connects or disconnects, or the app restarts.
-- **Device memory**: remembers every device ever connected. Edit mode shows disconnected devices
-  with "last seen" times, so you can rank them before they're plugged in.
-- **Ignore and never use**: hide a device from one category, from both, or exclude it from
-  auto-selection entirely.
-- **Drag to reorder**: drag rows, or use Move up/Move down from the row menu.
-- **Volume**: slider or mouse wheel (2% per notch) for the default output.
+  "Fones de ouvido" still classify correctly, and where you've picked a device overrides it.
 - **Windows 11 design**: Acrylic flyout, Fluent controls, light/dark and highlights that follow the
-  Windows accent color, full keyboard operation, and a monochrome tray glyph that reflects mode,
+  Windows accent color, full keyboard operation, and a monochrome tray glyph that reflects profile,
   volume, and mute. See [DESIGN.md](DESIGN.md).
 - **Start with Windows**: per-user, and respects the toggle in Task Manager's startup apps.
 
@@ -84,29 +85,22 @@ from Partner Center → Product identity; Partner Center signs it on upload. CI 
 
 ## Usage
 
-| Mode | Behavior |
-|------|----------|
-| **Speakers** | Shows speaker devices; the top connected one is the default output |
-| **Headphones** | Shows headphone devices; the top connected one is the default output |
-| **Manual** | Shows all devices; click one to make it the default, no auto-switching |
+| Profile | Switches in | Switches out |
+|---------|-------------|--------------|
+| **Speakers** | When the last headphone disconnects | When a headphone connects |
+| **Headphones** | When a headphone connects | When the last headphone disconnects |
+| **Manual** | Only when you pick it | Only when you pick another |
 
-Speakers and Headphones each keep their own microphone priority list and ignored microphones, so
-reordering mics in one mode never changes the other. Switching modes (including automatically, when
-headphones connect or disconnect) applies that mode's top microphone, except in Manual mode.
+- **Left-click the tray icon** to open the flyout. **Right-click** for profiles, Mute output, Mute
+  microphone, Sound settings, Start with Windows, and Quit.
+- **Pick a device** from the Output or Input dropdown to use it now and make it the profile's preset.
+- **Click the speaker or microphone glyph** next to a slider to mute or unmute that device.
+- **Keyboard**: Tab through the profiles, dropdowns, mute switches and sliders; Alt+Down opens a
+  dropdown; Escape closes the flyout.
 
-- **Left-click the tray icon** to open the flyout. **Right-click** for mode shortcuts, Sound settings,
-  Start with Windows, and Quit.
-- **Click a device** to move it to the top (automatic modes) or select it (Manual mode).
-- **Right-click a device**, or use its **⋯** button, to move it between Speakers and Headphones,
-  ignore it, reorder it, mark it Never use, or forget a disconnected device.
-- **Keyboard**: Tab to a device, Enter to activate, Ctrl+Up/Down to reorder, Shift+F10 for its
-  actions, Escape to close.
-- **Edit** shows every device ever seen, including disconnected and ignored ones.
-
-In automatic modes the app enforces the ranking: if something else changes the default device, the
-app switches back to the top-priority one. Turn on **Keep devices picked in Windows** in the app
-menu to let such a pick stand until a device connects or disconnects, or use Manual mode to pick
-freely.
+Updating from a version with ranked lists keeps your setup: each mode's ranking (minus ignored and
+never-use devices) becomes that profile's pick history, so the old top device is the preset and
+the rest are its fallbacks in the same order.
 
 ## How it works
 
@@ -114,7 +108,9 @@ freely.
    notifies on connects, disconnects, and default changes.
 2. **Switching**: the default endpoint is set through `IPolicyConfig`, the long-stable interface every
    Windows audio switcher uses (Windows has no public API for it).
-3. **Storage**: priorities, categories, and device memory live in
+3. **Volume and mute**: read and set on the default endpoints through `IAudioEndpointVolume`, with a
+   change subscription on every active endpoint so outside changes show up immediately.
+4. **Storage**: the active profile, each profile's picks, and device memory live in
    `%LOCALAPPDATA%\AudioPriorityTray\settings.json`, keyed by endpoint ID, which is stable across
    reconnects. Logs go to `app.log` in the same folder.
 

@@ -4,10 +4,10 @@ Follow the active runtime's global `AGENTS.md` and `SOUL.md`. This file
 adds project-specific facts and commands; it cannot weaken global approval
 or privacy rules.
 
-Native Windows 11 tray app that keeps the highest-priority connected audio device as the Windows
-default. Rebuilt from the macOS AudioPriorityBar (github.com/tobi/AudioPriorityBar); the Swift
-sources were removed from this repo, and its git history holds them if the original behavior
-needs checking.
+Native Windows 11 tray app that keeps the active profile's audio devices (Speakers, Headphones or
+Manual, each with its own output and microphone) as the Windows defaults. Rebuilt from the macOS
+AudioPriorityBar (github.com/tobi/AudioPriorityBar); the Swift sources were removed from this repo,
+and its git history holds them if the original behavior needs checking.
 
 ## Stack
 
@@ -18,7 +18,7 @@ needs checking.
 
 ## Layout
 
-- `src/AudioPriorityTray.Core/` — UI-free logic: `AudioManager` (auto-switch policy), `SettingsStore`
+- `src/AudioPriorityTray.Core/` — UI-free logic: `AudioManager` (profile policy), `SettingsStore`
   (JSON in `%LOCALAPPDATA%\AudioPriorityTray\`), `WindowsAudioDeviceService` + `Interop/` (Core Audio).
 - `src/AudioPriorityTray/` — WPF app: tray icon (raw `Shell_NotifyIcon`), Acrylic flyout, view models.
 - `tests/AudioPriorityTray.Core.Tests/` — behavior tests against `FakeAudioDeviceService`.
