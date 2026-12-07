@@ -91,8 +91,10 @@ from Partner Center → Product identity; Partner Center signs it on upload. CI 
 | **Headphones** | When a headphone connects | When the last headphone disconnects |
 | **Manual** | Only when you pick it | Only when you pick another |
 
-- **Left-click the tray icon** to open the flyout. **Right-click** for profiles, Mute output, Mute
-  microphone, Sound settings, Start with Windows, and Quit.
+- **Left-click the tray icon** to open the flyout. **Right-click** for Open AudioTray, profiles, Mute
+  output, Mute microphone, Sound settings, Start with Windows, and Quit.
+- **Hover the tray icon** for the output volume, the microphone level or mute state, and the active
+  profile.
 - **Pick a device** from the Output or Input dropdown to use it now and make it the profile's preset.
 - **Click the speaker or microphone glyph** next to a slider to mute or unmute that device.
 - **Keyboard**: Tab through the profiles, dropdowns, mute switches and sliders; Alt+Down opens a
